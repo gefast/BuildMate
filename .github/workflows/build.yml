@@ -24,7 +24,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.8.0'
+          gradle-version: '9.9.0'
 
       - name: Extract BuildMate
         run: unzip BuildMate-0.1.0-alpha-source.zip -d project
