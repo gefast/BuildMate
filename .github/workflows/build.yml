@@ -28,7 +28,7 @@ jobs:
       - name: Extract BuildMate source archive
         run: |
           mkdir project
-          unzip -q BuildMate-0.2.0-alpha-source.zip -d project
+          unzip -q BuildMate-0.2.0-alpha-source-fixed.zip -d project
 
       - name: Verify Java version
         run: java --version
