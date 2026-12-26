@@ -1,4 +1,4 @@
-name: Build BuildMate 0.3.0
+  name: Build BuildMate 0.3.0
 
 on:
   push:
@@ -1573,9 +1573,10 @@ jobs:
                   boolean hasColor = false;
                   VertexConsumer texOut = null;
                   VertexConsumer colorOut = null;
+          boolean useTex = blockAtlas() != null;
                   for (BuildMateHologram.Voxel voxel : visible) {
                       List<BuildMateBlockModels.Quad> quads = BuildMateBlockModels.quads(voxel.state());
-                      if (!quads.isEmpty()) {
+                      if (useTex && !quads.isEmpty()) {
                           if (texOut == null) {
                               texDraw = appendDraw(TEX_BUFFER, TEX_PIPELINE);
                               texOut = TEX_BUFFER.getVertexBuilder(texDraw);
@@ -1687,17 +1688,40 @@ jobs:
                           | (((long) z & 0x3FFFFFFL) << 12)
                           | ((long) y & 0xFFFL);
               }
+              private static Identifier blockAtlasId;
+              private static boolean atlasLookupFailed;
 
+              private static TextureResources blockAtlas() {
+                  var manager = Minecraft.getInstance().getAtlasManager();
+                  if (blockAtlasId == null && !atlasLookupFailed) {
+                      manager.forEach((id, atlas) -> {
+                          if (blockAtlasId != null) return;
+                          if (TextureAtlas.LOCATION_BLOCKS.equals(atlas.location())
+                                  || id.getPath().equals("blocks")
+                                  || id.getPath().contains("atlas/blocks")) {
+                              blockAtlasId = id;
+                          }
+                      });
+                      if (blockAtlasId == null) atlasLookupFailed = true;
+                  }
+                  if (blockAtlasId == null) return null;
+                  try {
+                      return manager.getAtlasOrThrow(blockAtlasId).getTexture();
+                  } catch (RuntimeException exception) {
+                      blockAtlasId = null;
+                      atlasLookupFailed = false;
+                      return null;
+                  }
+              }
               private static void draw(LevelTranslucentRenderContext context) {
                   if (context.oitStage() != null) return;
                   RenderPass renderPass = context.renderPass();
                   if (texDraw != null) {
                       StagedVertexBuffer.ExecuteInfo info = TEX_BUFFER.getExecuteInfo(texDraw);
-                      if (info != null) {
+                      TextureResources atlas = blockAtlas();
+                      if (info != null && atlas != null) {
                           renderPass.pushDebugGroup(() -> "BuildMate Hologram Textured");
                           execute(renderPass, TEX_PIPELINE, info);
-                          TextureResources atlas = Minecraft.getInstance().getAtlasManager()
-                                  .getAtlasOrThrow(TextureAtlas.LOCATION_BLOCKS).getTexture();
                           renderPass.setUniform("Sampler0", atlas.textureView(), atlas.sampler());
                           renderPass.drawIndexed(info.indexCount(), 1, info.firstIndex(), info.baseVertex(), 0);
                           renderPass.popDebugGroup();
