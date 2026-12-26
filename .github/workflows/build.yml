@@ -28,7 +28,7 @@ jobs:
       - name: Extract BuildMate source archive
         run: |
           mkdir project
-          unzip -q BuildMate-0.2.0-alpha-source-fixed.zip -d project
+          unzip -q BuildMate-0.3.0-alpha.1-reworked-source.zip -d project
 
       - name: Verify Java version
         run: java --version
@@ -40,6 +40,6 @@ jobs:
       - name: Upload the mod JAR
         uses: actions/upload-artifact@v7
         with:
-          name: BuildMate-0.2.0-alpha
-          path: project/build/libs/buildmate-0.2.0-alpha.jar
+          name: BuildMate-0.3.0-alpha.1-reworked
+          path: project/build/libs/buildmate-0.3.0-alpha.1.jar
           if-no-files-found: error
