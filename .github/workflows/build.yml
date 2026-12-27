@@ -1,7 +1,8 @@
-name: Build BuildMate 0.3.0
+name: Build BuildMate 0.3.0 Glass EasyPlace
 
 on:
   push:
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 permissions:
@@ -25,21 +26,25 @@ jobs:
         with:
           gradle-version: '9.9.0'
 
-      - name: Prepare sources
+      - name: Extract BuildMate patch project
         run: |
-          test -f BuildMate-0.3.0-alpha.1-reworked-source.zip || (echo "Missing base ZIP" && exit 1)
           mkdir project
-          unzip -q BuildMate-0.3.0-alpha.1-reworked-source.zip -d project
-          python3 patch_sources.py
-          if [ -d override ]; then cp -rf override/. project/; fi
+          unzip -q BuildMate-0.3.0-glass-easyplace-source.zip -d project
 
-      - name: Build the mod
+      - name: Verify Java version
+        run: java --version
+
+      - name: Build BuildMate
         working-directory: project
         run: gradle clean build --no-daemon --no-configuration-cache
 
-      - name: Upload the mod JAR
+      - name: Apply render-depth timing fix
+        working-directory: project
+        run: python3 tools/patch_renderer_depth.py build/libs/buildmate-0.3.0.jar
+
+      - name: Upload BuildMate JAR
         uses: actions/upload-artifact@v7
         with:
-          name: BuildMate-0.3.0
+          name: BuildMate-0.3.0-glass-easyplace
           path: project/build/libs/buildmate-0.3.0.jar
           if-no-files-found: error
