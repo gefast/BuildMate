@@ -1,4 +1,4 @@
-name: Build BuildMate 0.3.0 Glass EasyPlace
+name: Build BuildMate 0.3.0 Glass EasyPlace (fixed Gradle configurations)
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
       - name: Extract BuildMate patch project
         run: |
           mkdir project
-          unzip -q BuildMate-0.3.0-glass-easyplace-source.zip -d project
+          unzip -q BuildMate-0.3.0-glass-easyplace-source-fixed.zip -d project
 
       - name: Verify Java version
         run: java --version
