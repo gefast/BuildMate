@@ -3132,3 +3132,491 @@ public final class BuildMateScreen extends Screen {
 for name, src in F.items():
     open(os.path.join(OUT, name), "w", encoding="utf-8").write(src.lstrip("\n"))
 print("BuildMate 0.3.0 part3 complete: depth occlusion + easy place + rotating preview + glass design")
+# ==================== ЧАСТЬ 4: исправление глубины + честная быстрая постройка + заметный дизайн ====================
+F = {}
+F["BuildMateGui.java"] = r'''
+package ru.buildmate.client;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+public final class BuildMateGui {
+    private BuildMateGui() { }
+    public static boolean warm() { return BuildMateConfig.theme() == BuildMateConfig.Theme.WARM_STONE; }
+    public static int dim()        { return 0xB00A0C10; }
+    public static int panel()      { return warm() ? 0xE6201A14 : 0xE6171A20; }
+    public static int panelInner() { return warm() ? 0xD02A221A : 0xD01F242C; }
+    public static int bevelLight() { return warm() ? 0xFF5A4A36 : 0xFF3D4552; }
+    public static int bevelDark()  { return warm() ? 0xFF120D08 : 0xFF0A0C10; }
+    public static int gold()       { return warm() ? 0xFFFFD18B : 0xFFE8C87A; }
+    public static int goldDim()    { return warm() ? 0xFFA8854E : 0xFF9C855A; }
+    public static int text()       { return warm() ? 0xFFF4EBDD : 0xFFF2EEE4; }
+    public static int muted()      { return warm() ? 0xFFC0AE97 : 0xFF9AA0AB; }
+    public static int blue()       { return 0xFF7EC8E3; }
+    public static int green()      { return 0xFF8DD58B; }
+    public static int orange()     { return 0xFFFFB08B; }
+    public static int red()        { return 0xFFE86A5E; }
+    public static int purple()     { return 0xFFB07CE8; }
+    public static int slotBg()     { return warm() ? 0xFF17120C : 0xFF12151B; }
+    private static void roundCorners(GuiGraphicsExtractor g, int x, int y, int w, int h, int cut, int col) {
+        g.fill(x, y, x + cut, y + 1, col); g.fill(x, y, x + 1, y + cut, col);
+        g.fill(x + w - cut, y, x + w, y + 1, col); g.fill(x + w - 1, y, x + w, y + cut, col);
+        g.fill(x, y + h - 1, x + cut, y + h, col); g.fill(x, y + h - cut, x + 1, y + h, col);
+        g.fill(x + w - cut, y + h - 1, x + w, y + h, col); g.fill(x + w - 1, y + h - cut, x + w, y + h, col);
+    }
+    public static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, bevelDark());
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, panel());
+        g.fill(x + 1, y + 1, x + w - 1, y + 2, bevelLight());
+        g.fill(x + 1, y + 1, x + 2, y + h - 1, bevelLight());
+        g.fillGradient(x + 2, y + 2, x + w - 2, y + Math.max(4, Math.min(16, h / 3)), 0x2AFFFFFF, 0x00FFFFFF);
+        roundCorners(g, x, y, w, h, 3, dim());
+    }
+    public static void inset(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, bevelDark());
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, panelInner());
+        g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, bevelLight());
+        g.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, bevelLight());
+        g.fillGradient(x + 2, y + 2, x + w - 2, y + Math.max(3, Math.min(10, h / 3)), 0x1EFFFFFF, 0x00FFFFFF);
+        roundCorners(g, x, y, w, h, 2, panel());
+    }
+    public static void accentLine(GuiGraphicsExtractor g, int x, int y, int w) {
+        g.fill(x, y, x + w, y + 1, gold());
+        g.fill(x, y + 1, x + w, y + 2, 0x33E8C87A);
+    }
+    public static void slot(GuiGraphicsExtractor g, int x, int y, int size) {
+        g.fill(x, y, x + size, y + size, bevelDark());
+        g.fill(x + 1, y + 1, x + size - 1, y + size - 1, slotBg());
+        g.fill(x + 1, y + size - 2, x + size - 1, y + size - 1, bevelLight());
+        g.fill(x + size - 2, y + 1, x + size - 1, y + size - 1, bevelLight());
+    }
+    public static void progressBar(GuiGraphicsExtractor g, int x, int y, int w, int h, float frac, int color) {
+        g.fill(x, y, x + w, y + h, bevelDark());
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, slotBg());
+        int fill = Math.round((w - 2) * Math.max(0f, Math.min(1f, frac)));
+        if (fill > 0) { g.fill(x + 1, y + 1, x + 1 + fill, y + h - 1, color); g.fill(x + 1, y + 1, x + 1 + fill, y + 2, 0x55FFFFFF); }
+    }
+    public static String fit(Font font, String s, int maxWidth) {
+        if (s == null) return "";
+        if (font.width(s) <= maxWidth) return s;
+        int ellW = font.width("…");
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) { if (font.width(b.toString() + s.charAt(i)) + ellW > maxWidth) break; b.append(s.charAt(i)); }
+        return b + "…";
+    }
+    private static final String[] GLYPHS = {
+        "11110 10001 10001 11110 10001 10001 11110","10001 10001 10001 10001 10001 10001 01110",
+        "11111 00100 00100 00100 00100 00100 11111","10000 10000 10000 10000 10000 10000 11111",
+        "11110 10001 10001 10001 10001 10001 11110","10001 11011 10101 10101 10001 10001 10001",
+        "01110 10001 10001 11111 10001 10001 10001","11111 00100 00100 00100 00100 00100 00100",
+        "11111 10000 10000 11110 10000 10000 11111"};
+    public static int logoWidth(int scale) { return 9 * (5 * scale + scale) - scale; }
+    public static void logo(GuiGraphicsExtractor g, int centerX, int y, int scale) {
+        int x0 = centerX - logoWidth(scale) / 2;
+        for (int pass = 0; pass < 2; pass++) for (int li = 0; li < 9; li++) {
+            String[] rows = GLYPHS[li].split(" ");
+            int lx = x0 + li * (5 * scale + scale);
+            for (int ry = 0; ry < 7; ry++) for (int rx = 0; rx < 5; rx++) {
+                if (rows[ry].charAt(rx) != '1') continue;
+                int px = lx + rx * scale, py = y + ry * scale;
+                if (pass == 0) g.fill(px + scale, py + scale, px + 2 * scale, py + 2 * scale, 0xFF0A0C10);
+                else {
+                    g.fill(px, py, px + scale, py + scale, 0xFFC6C6C6);
+                    int bv = Math.max(1, scale / 3);
+                    if (ry == 0 || rows[ry - 1].charAt(rx) != '1') g.fill(px, py, px + scale, py + bv, 0xFFF2F2F2);
+                    if (rx == 0 || rows[ry].charAt(rx - 1) != '1') g.fill(px, py, px + bv, py + scale, 0xFFE4E4E4);
+                    if (ry == 6 || rows[ry + 1].charAt(rx) != '1') g.fill(px, py + scale - bv, px + scale, py + scale, 0xFF5A5A5A);
+                    if (rx == 4 || rows[ry].charAt(rx + 1) != '1') g.fill(px + scale - bv, py, px + scale, py + scale, 0xFF7A7A7A);
+                }
+            }
+        }
+    }
+}
+'''
+F["BuildMateEasyPlace.java"] = r'''
+package ru.buildmate.client;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.phys.BlockHitResult;
+public final class BuildMateEasyPlace {
+    private static boolean enabled = false;
+    private BuildMateEasyPlace() { }
+    public static boolean isEnabled() { return enabled; }
+    public static void toggle() { enabled = !enabled; }
+    public static void register() { UseBlockCallback.EVENT.register(BuildMateEasyPlace::onUse); }
+    private static InteractionResult onUse(Player player, Level level, InteractionHand hand, BlockHitResult hit) {
+        if (!enabled) return InteractionResult.PASS;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.gui.screen() != null) return InteractionResult.PASS;
+        if (!BuildMateHologram.hasFocused()) return InteractionResult.PASS;
+        BlockPos target = hit.getBlockPos().relative(hit.getDirection());
+        String need = BuildMateHologram.focusedExpectedIdAt(target.getX(), target.getY(), target.getZ());
+        boolean inside = BuildMateHologram.focusedContains(target.getX(), target.getY(), target.getZ());
+        if (need == null) {
+            // Inside the hologram area but nothing should be here -> place nothing.
+            if (inside) return InteractionResult.FAIL;
+            return InteractionResult.PASS;
+        }
+        if (!level.getBlockState(target).isAir()) return InteractionResult.PASS;
+        return selectItem(mc, need) ? InteractionResult.PASS : InteractionResult.FAIL;
+    }
+    private static boolean selectItem(Minecraft mc, String need) {
+        Inventory inv = mc.player.getInventory();
+        ItemStack held = inv.getSelectedItem();
+        if (!held.isEmpty() && idOf(held).equals(need)) return true;
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && idOf(s).equals(need)) { inv.setSelectedSlot(i); return true; }
+        }
+        int dest = inv.getSelectedSlot();
+        for (int i = 9; i < 36; i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && idOf(s).equals(need)) {
+                try { mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, i, dest, ContainerInput.SWAP, mc.player); return true; }
+                catch (Throwable t) { return false; }
+            }
+        }
+        return false;
+    }
+    private static String idOf(ItemStack stack) { return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
+}
+'''
+print("part4 A written")
+for name, src in F.items():
+    open(os.path.join(OUT, name), "w", encoding="utf-8").write(src.lstrip("\n"))
+# ==================== ЧАСТЬ 4C ====================
+F = {}
+F["BuildMateHologram.java"] = r'''
+package ru.buildmate.client;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+public final class BuildMateHologram {
+    private static final Map<Path, Instance> ACTIVE = new LinkedHashMap<>();
+    private static Path focused;
+    private static List<Voxel> cachedSnapshot = List.of();
+    private static List<Overlay> cachedOverlays = List.of();
+    private static boolean dirty = true;
+    private static Object worldIdentity;
+    private static Map<String, Long> availability = Map.of();
+    private static int availabilityTicker;
+    private static final int SWEEP_BUDGET_PER_TICK = 6000;
+    private static final int MAX_VERIFY_VOLUME = 4_000_000;
+    private BuildMateHologram() { }
+    public record Voxel(int x, int y, int z, String state, float alpha) { }
+    public record Overlay(int x, int y, int z, int kind) { }
+    public record Progress(int correct, int total, int wrong, int extra) {
+        public float fraction() { return total <= 0 ? 0f : (float) correct / (float) total; }
+    }
+    private record Transformed(int x, int y, int z, String id, String state) { }
+    private static final class Instance {
+        final Path file; final BuildMateSchematicReader.Blueprint blueprint;
+        int x, y, z, rotation; int layer = -1; float opacity = 0.45f; boolean visible = true; boolean locked;
+        boolean transformDirty = true; List<Transformed> transformed = List.of();
+        int minX, minY, minZ, sizeX, sizeY, sizeZ;
+        Map<Long, String> expected = Map.of(); byte[] status = new byte[0]; int sweepIndex; boolean verifyReady;
+        int correct, wrong, extra; final Set<Long> wrongKeys = new HashSet<>(); final Set<Long> extraKeys = new HashSet<>();
+        Instance(Path file, BuildMateSchematicReader.Blueprint bp, Player player) {
+            this.file = file; this.blueprint = bp;
+            double yaw = Math.toRadians(player.getYRot());
+            this.x = player.getBlockX() + (int) Math.round(-Math.sin(yaw) * 4.0);
+            this.y = player.getBlockY();
+            this.z = player.getBlockZ() + (int) Math.round(Math.cos(yaw) * 4.0);
+        }
+    }
+    public static void handleWorldChange(Object w) { if (worldIdentity == w) return; ACTIVE.clear(); focused = null; worldIdentity = w; BuildMateBlockModels.clear(); invalidate(); }
+    public static void activate(Path f, Player p) throws IOException { activate(f, p, null); }
+    public static void activate(Path f, Player p, BuildMateSchematicReader.Blueprint prepared) throws IOException {
+        Path key = f.toAbsolutePath().normalize();
+        Instance ex = ACTIVE.get(key);
+        if (ex == null) { var bp = prepared != null ? prepared : BuildMateSchematicReader.readBlueprint(f); ex = new Instance(key, bp, p); ACTIVE.put(key, ex); }
+        focused = key; invalidate();
+    }
+    public static void deactivate(Path f) { if (f == null) return; Path k = f.toAbsolutePath().normalize(); ACTIVE.remove(k); if (k.equals(focused)) focused = ACTIVE.isEmpty() ? null : ACTIVE.keySet().stream().reduce((a,b)->b).orElse(null); invalidate(); }
+    public static boolean isActive(Path f) { return f != null && ACTIVE.containsKey(f.toAbsolutePath().normalize()); }
+    public static void focus(Path f) { if (f == null) return; Path k = f.toAbsolutePath().normalize(); if (ACTIVE.containsKey(k)) focused = k; }
+    public static int activeCount() { return ACTIVE.size(); }
+    public static boolean hasFocused() { return focused() != null; }
+    public static float focusedOpacity() { Instance i = focused(); return i == null ? 0.45f : i.opacity; }
+    public static int focusedLayer() { Instance i = focused(); return i == null ? -1 : i.layer; }
+    public static int focusedHeight() { Instance i = focused(); return i == null ? 0 : i.blueprint.summary().height(); }
+    public static String focusedPlacementStatus() { Instance i = focused(); return i == null ? "Нет выбранной голограммы" : status(i.file); }
+    public static String status(Path f) {
+        if (f == null) return "Не выбрана";
+        Instance i = ACTIVE.get(f.toAbsolutePath().normalize());
+        if (i == null) return "Не отображается";
+        String lt = i.layer < 0 ? "все слои" : "слой " + (i.layer + 1) + "/" + i.blueprint.summary().height();
+        return (i.visible ? "показана" : "скрыта") + (i.locked ? ", закреплена" : ", свободна") + ", " + lt + ", поворот " + (i.rotation * 90) + "°, прозрачность " + Math.round((1f - i.opacity) * 100) + "%";
+    }
+    public static void toggleFocusedVisibility() { Instance i = focused(); if (i == null) return; i.visible = !i.visible; invalidate(); }
+    public static boolean isFocusedLocked() { Instance i = focused(); return i != null && i.locked; }
+    public static void toggleFocusedLock() { Instance i = focused(); if (i == null) return; i.locked = !i.locked; invalidate(); }
+    public static void rotateFocused(int d) { Instance i = focused(); if (i == null || i.locked) return; i.rotation = Math.floorMod(i.rotation + d, 4); i.transformDirty = true; invalidateVerification(); invalidate(); }
+    public static void moveFocused(int dx, int dy, int dz) { Instance i = focused(); if (i == null || i.locked) return; i.x += dx; i.y += dy; i.z += dz; i.transformDirty = true; invalidateVerification(); invalidate(); }
+    public static void moveFocusedRelative(Player p, int strafe, int forward) {
+        Instance i = focused(); if (i == null || i.locked || p == null) return;
+        double yaw = Math.toRadians(p.getYRot());
+        i.x += (int) Math.round(-strafe * Math.cos(yaw) - forward * Math.sin(yaw));
+        i.z += (int) Math.round(-strafe * Math.sin(yaw) + forward * Math.cos(yaw));
+        i.transformDirty = true; invalidateVerification(); invalidate();
+    }
+    public static void changeLayerFocused(int d) {
+        Instance i = focused(); if (i == null) return;
+        int h = Math.max(1, i.blueprint.summary().height());
+        if (d > 0) { if (i.layer < 0) i.layer = 0; else if (i.layer >= h - 1) i.layer = -1; else i.layer++; }
+        else { if (i.layer < 0) i.layer = h - 1; else if (i.layer <= 0) i.layer = -1; else i.layer--; }
+        invalidate();
+    }
+    public static void adjustOpacityFocused(float d) { Instance i = focused(); if (i == null) return; i.opacity = Math.max(0.06f, Math.min(0.85f, i.opacity + d)); invalidate(); }
+    public static void resetFocusedPosition(Player p) {
+        Instance i = focused(); if (i == null || i.locked || p == null) return;
+        double yaw = Math.toRadians(p.getYRot());
+        i.x = p.getBlockX() + (int) Math.round(-Math.sin(yaw) * 4.0); i.y = p.getBlockY(); i.z = p.getBlockZ() + (int) Math.round(Math.cos(yaw) * 4.0);
+        i.rotation = 0; i.layer = -1; i.transformDirty = true; invalidateVerification(); invalidate();
+    }
+    public static String focusedFileName() { Instance i = focused(); return i == null ? "" : i.file.getFileName().toString(); }
+    private static Instance focused() { return focused == null ? null : ACTIVE.get(focused); }
+    public static void invalidate() { dirty = true; }
+    public static void invalidateVerification() { for (Instance i : ACTIVE.values()) { i.verifyReady = false; i.sweepIndex = 0; i.correct = 0; i.wrong = 0; i.extra = 0; i.wrongKeys.clear(); i.extraKeys.clear(); i.status = new byte[0]; } invalidate(); }
+    public static String focusedExpectedIdAt(int x, int y, int z) { Instance i = focused(); if (i == null) return null; ensureTransformed(i); return i.expected.get(positionKey(x, y, z)); }
+    public static boolean focusedContains(int x, int y, int z) {
+        Instance i = focused(); if (i == null) return false; ensureTransformed(i);
+        return x >= i.minX && x < i.minX + i.sizeX && y >= i.minY && y < i.minY + i.sizeY && z >= i.minZ && z < i.minZ + i.sizeZ;
+    }
+    private static void ensureTransformed(Instance i) {
+        if (!i.transformDirty) return;
+        var s = i.blueprint.summary();
+        List<Transformed> list = new ArrayList<>(i.blueprint.blocks().size());
+        Map<Long, String> expected = new HashMap<>();
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (var b : i.blueprint.blocks()) {
+            int rx, rz;
+            switch (i.rotation) {
+                case 1 -> { rx = s.length() - 1 - b.z(); rz = b.x(); }
+                case 2 -> { rx = s.width() - 1 - b.x(); rz = s.length() - 1 - b.z(); }
+                case 3 -> { rx = b.z(); rz = s.width() - 1 - b.x(); }
+                default -> { rx = b.x(); rz = b.z(); }
+            }
+            int wx = i.x + rx, wy = i.y + b.y(), wz = i.z + rz;
+            list.add(new Transformed(wx, wy, wz, b.id(), b.state()));
+            expected.put(positionKey(wx, wy, wz), b.id());
+            minX = Math.min(minX, wx); minY = Math.min(minY, wy); minZ = Math.min(minZ, wz);
+            maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy); maxZ = Math.max(maxZ, wz);
+        }
+        i.transformed = list; i.expected = expected;
+        if (list.isEmpty()) { i.minX = i.minY = i.minZ = 0; i.sizeX = i.sizeY = i.sizeZ = 0; }
+        else { i.minX = minX; i.minY = minY; i.minZ = minZ; i.sizeX = maxX - minX + 1; i.sizeY = maxY - minY + 1; i.sizeZ = maxZ - minZ + 1; }
+        i.transformDirty = false; i.verifyReady = false;
+    }
+    public static List<Voxel> snapshot() {
+        if (!dirty) return cachedSnapshot;
+        List<Voxel> result = new ArrayList<>(); List<Overlay> overlays = new ArrayList<>();
+        boolean verification = BuildMateConfig.verificationEnabled();
+        boolean onlyAvailable = BuildMateConfig.onlyAvailable();
+        for (Instance i : ACTIVE.values()) {
+            if (!i.visible) continue;
+            ensureTransformed(i);
+            int minL = i.layer < 0 ? 0 : i.layer, maxL = i.layer < 0 ? i.blueprint.summary().height() - 1 : i.layer;
+            Map<String, Long> used = onlyAvailable ? new HashMap<>() : Map.of();
+            for (Transformed t : i.transformed) {
+                int ly = t.y() - i.y; if (ly < minL || ly > maxL) continue;
+                if (verification && i.verifyReady) { int idx = indexOf(i, t.x(), t.y(), t.z()); if (idx >= 0 && idx < i.status.length) { byte st = i.status[idx]; if (st == 1 || st == 3) continue; } }
+                if (onlyAvailable) { long have = availability.getOrDefault(t.id(), 0L); long spent = used.getOrDefault(t.id(), 0L); if (have - spent <= 0) continue; used.merge(t.id(), 1L, Long::sum); }
+                result.add(new Voxel(t.x(), t.y(), t.z(), t.state(), i.opacity));
+            }
+            if (verification && i.verifyReady) {
+                for (long k : i.wrongKeys) { int[] xyz = decodeKey(k); int ly = xyz[1] - i.y; if (ly < minL || ly > maxL) continue; overlays.add(new Overlay(xyz[0], xyz[1], xyz[2], 0)); }
+                for (long k : i.extraKeys) { int[] xyz = decodeKey(k); int ly = xyz[1] - i.y; if (ly < minL || ly > maxL) continue; overlays.add(new Overlay(xyz[0], xyz[1], xyz[2], 1)); }
+            }
+        }
+        cachedSnapshot = List.copyOf(result); cachedOverlays = List.copyOf(overlays); dirty = false;
+        return cachedSnapshot;
+    }
+    public static List<Overlay> overlaySnapshot() { snapshot(); return cachedOverlays; }
+    public static Progress focusedProgress() { Instance i = focused(); if (i == null) return new Progress(0,0,0,0); ensureTransformed(i); return new Progress(i.correct, i.expected.size(), i.wrong, i.extra); }
+    public static void tick(Level level, Player player) {
+        if (level == null) return;
+        if (BuildMateConfig.onlyAvailable() && player != null) {
+            availabilityTicker++;
+            if (availabilityTicker >= 20 || availability.isEmpty()) {
+                availabilityTicker = 0;
+                var snap = BuildMateInventoryScanner.scan(player);
+                Map<String, Long> merged = new TreeMap<>(snap.directItems());
+                snap.shulkerItems().forEach((id, c) -> merged.merge(id, c, Long::sum));
+                availability = Map.copyOf(merged); invalidate();
+            }
+        }
+        if (!BuildMateConfig.verificationEnabled()) return;
+        int budget = SWEEP_BUDGET_PER_TICK; boolean changed = false;
+        for (Instance i : ACTIVE.values()) {
+            if (!i.visible) continue;
+            ensureTransformed(i);
+            long vol = (long) i.sizeX * i.sizeY * i.sizeZ;
+            if (vol <= 0 || vol > MAX_VERIFY_VOLUME) continue;
+            if (!i.verifyReady) { i.status = new byte[(int) vol]; i.sweepIndex = 0; i.correct = 0; i.wrong = 0; i.extra = 0; i.wrongKeys.clear(); i.extraKeys.clear(); i.verifyReady = true; }
+            int total = i.status.length; int n = Math.min(budget, total - i.sweepIndex);
+            for (int k = 0; k < n; k++) { changed |= classify(i, i.sweepIndex, level); i.sweepIndex++; }
+            budget -= n; if (i.sweepIndex >= total) i.sweepIndex = 0; if (budget <= 0) break;
+        }
+        if (changed) invalidate();
+    }
+    public static void recheckAround(Level level, BlockPos c) {
+        if (level == null || c == null || !BuildMateConfig.verificationEnabled()) return;
+        boolean changed = false;
+        for (Instance i : ACTIVE.values()) {
+            if (!i.visible || !i.verifyReady) continue;
+            for (int dx = -2; dx <= 2; dx++) for (int dy = -2; dy <= 2; dy++) for (int dz = -2; dz <= 2; dz++) {
+                int idx = indexOf(i, c.getX() + dx, c.getY() + dy, c.getZ() + dz);
+                if (idx >= 0 && idx < i.status.length) changed |= classify(i, idx, level);
+            }
+        }
+        if (changed) invalidate();
+    }
+    private static boolean classify(Instance i, int idx, Level level) {
+        int x = i.minX + idx % i.sizeX; int rem = idx / i.sizeX; int z = i.minZ + rem % i.sizeZ; int y = i.minY + rem / i.sizeZ;
+        long key = positionKey(x, y, z);
+        String expected = i.expected.get(key);
+        BlockState world = level.getBlockState(new BlockPos(x, y, z));
+        boolean air = world.isAir();
+        byte next;
+        if (expected == null) next = air ? (byte) 0 : (byte) 4;
+        else if (air) next = (byte) 2;
+        else next = BuiltInRegistries.BLOCK.getKey(world.getBlock()).toString().equals(expected) ? (byte) 1 : (byte) 3;
+        byte prev = i.status[idx];
+        if (prev == next) return false;
+        i.status[idx] = next;
+        if (prev == 1) i.correct--; else if (prev == 3) { i.wrong--; i.wrongKeys.remove(key); } else if (prev == 4) { i.extra--; i.extraKeys.remove(key); }
+        if (next == 1) i.correct++; else if (next == 3) { i.wrong++; i.wrongKeys.add(key); } else if (next == 4) { i.extra++; i.extraKeys.add(key); }
+        return true;
+    }
+    private static int indexOf(Instance i, int x, int y, int z) {
+        int dx = x - i.minX, dy = y - i.minY, dz = z - i.minZ;
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= i.sizeX || dy >= i.sizeY || dz >= i.sizeZ) return -1;
+        return (dy * i.sizeZ + dz) * i.sizeX + dx;
+    }
+    private static long positionKey(int x, int y, int z) { return (((long)x & 0x3FFFFFFL) << 38) | (((long)z & 0x3FFFFFFL) << 12) | ((long)y & 0xFFFL); }
+    private static int[] decodeKey(long key) {
+        int x = (int) (key >> 38); int z = (int) ((key >> 12) & 0x3FFFFFFL); int y = (int) (key & 0xFFFL);
+        if ((x & 0x2000000) != 0) x |= 0xFC000000; if ((z & 0x2000000) != 0) z |= 0xFC000000; if ((y & 0x800) != 0) y |= 0xFFFFF000;
+        return new int[]{x, y, z};
+    }
+}
+'''
+F["BuildMateSettingsScreen.java"] = r'''
+package ru.buildmate.client;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+public final class BuildMateSettingsScreen extends Screen {
+    private final Screen parent;
+    public BuildMateSettingsScreen(Screen parent) { super(Component.literal("BuildMate — настройки")); this.parent = parent; }
+    @Override protected void init() {
+        clearWidgets();
+        int pw = Math.min(420, Math.max(300, width - 24));
+        int ph = Math.min(380, Math.max(320, height - 20));
+        int left = (width - pw) / 2, top = (height - ph) / 2;
+        int bw = pw - 36; int y = top + 56; int step = 30;
+        addRenderableWidget(Button.builder(Component.literal("Оформление: " + (BuildMateConfig.theme() == BuildMateConfig.Theme.CLASSIC ? "классическое" : "тёплый камень")), b -> { BuildMateConfig.cycleTheme(); rebuildWidgets(); }).bounds(left + 18, y, bw, 22).build()); y += step;
+        addRenderableWidget(Button.builder(Component.literal("Подсказки: " + (BuildMateConfig.tipsEnabled() ? "включены" : "выключены")), b -> { BuildMateConfig.toggleTips(); rebuildWidgets(); }).bounds(left + 18, y, bw, 22).build()); y += step;
+        addRenderableWidget(Button.builder(Component.literal("Проверка постройки: " + (BuildMateConfig.verificationEnabled() ? "включена" : "выключена")), b -> { BuildMateConfig.toggleVerification(); rebuildWidgets(); }).bounds(left + 18, y, bw, 22).build()); y += step;
+        addRenderableWidget(Button.builder(Component.literal("Только доступные блоки: " + (BuildMateConfig.onlyAvailable() ? "включено" : "выключено")), b -> { BuildMateConfig.toggleOnlyAvailable(); rebuildWidgets(); }).bounds(left + 18, y, bw, 22).build()); y += step;
+        addRenderableWidget(Button.builder(Component.literal("Быстрая постройка: " + (BuildMateEasyPlace.isEnabled() ? "включена" : "выключена")), b -> { BuildMateEasyPlace.toggle(); rebuildWidgets(); }).bounds(left + 18, y, bw, 22).build()); y += step;
+        addRenderableWidget(Button.builder(Component.literal("Открыть папку чертежей"), b -> BuildMateFiles.openFolder()).bounds(left + 18, y, bw, 22).build()); y += step;
+        addRenderableWidget(Button.builder(Component.literal("Открыть библиотеку BuildMate"), b -> { if (minecraft != null) minecraft.setScreenAndShow(new BuildMateScreen(this)); }).bounds(left + 18, y, bw, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("Готово"), b -> onClose()).bounds(width / 2 - 68, top + ph - 28, 136, 20).build());
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int pw = Math.min(420, Math.max(300, width - 24));
+        int ph = Math.min(380, Math.max(320, height - 20));
+        int left = (width - pw) / 2, top = (height - ph) / 2;
+        graphics.fill(0, 0, width, height, BuildMateGui.dim());
+        BuildMateGui.panel(graphics, left, top, pw, ph);
+        BuildMateGui.accentLine(graphics, left + 1, top + 1, pw - 2);
+        BuildMateGui.logo(graphics, width / 2, top + 12, 2);
+        graphics.centeredText(font, Component.literal("Настройки"), width / 2, top + 34, BuildMateGui.gold());
+        graphics.centeredText(font, Component.literal(BuildMateGui.fit(font, "Быстрая постройка: зажми ПКМ по грани рядом с голограммой — мод сам возьмёт нужный блок.", pw - 40)), width / 2, top + ph - 40, BuildMateGui.muted());
+        super.extractRenderState(graphics);
+    }
+    @Override public void onClose() { if (minecraft != null) minecraft.setScreenAndShow(parent); }
+}
+'''
+F["BuildMatePlacementScreen.java"] = r'''
+package ru.buildmate.client;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+public final class BuildMatePlacementScreen extends Screen {
+    private final Screen parent; private String notice = "";
+    public BuildMatePlacementScreen(Screen parent) { super(Component.literal("BuildMate — размещение")); this.parent = parent; }
+    private int panelWidth() { return Math.min(460, Math.max(300, width - 20)); }
+    private int panelHeight() { return Math.min(440, Math.max(300, height - 16)); }
+    private int panelLeft() { return (width - panelWidth()) / 2; }
+    private int panelTop() { return (height - panelHeight()) / 2; }
+    @Override protected void init() {
+        clearWidgets();
+        int pw = panelWidth(), ph = panelHeight(), left = panelLeft(), top = panelTop();
+        int inner = pw - 32, gap = 8, bw = (inner - gap) / 2;
+        int rowStep = Math.max(18, Math.min(24, (ph - 150) / 9)); int bh = Math.min(20, rowStep); int y = top + 96;
+        addRow(left, y, bw, gap, bh, "Вперёд", "Назад", () -> move(0, 1), () -> move(0, -1)); y += rowStep;
+        addRow(left, y, bw, gap, bh, "Влево", "Вправо", () -> move(-1, 0), () -> move(1, 0)); y += rowStep;
+        addRow(left, y, bw, gap, bh, "Выше", "Ниже", () -> BuildMateHologram.moveFocused(0, 1, 0), () -> BuildMateHologram.moveFocused(0, -1, 0)); y += rowStep;
+        addRow(left, y, bw, gap, bh, "Поворот −90°", "Поворот +90°", () -> BuildMateHologram.rotateFocused(-1), () -> BuildMateHologram.rotateFocused(1)); y += rowStep;
+        addRow(left, y, bw, gap, bh, "Слой −", "Слой +", () -> BuildMateHologram.changeLayerFocused(-1), () -> BuildMateHologram.changeLayerFocused(1)); y += rowStep;
+        addRow(left, y, bw, gap, bh, "Прозрачнее", "Плотнее", () -> BuildMateHologram.adjustOpacityFocused(-0.05f), () -> BuildMateHologram.adjustOpacityFocused(0.05f)); y += rowStep;
+        addRow(left, y, bw, gap, bh, "Сбросить", "Скрыть / показать", () -> { if (BuildMateHologram.isFocusedLocked()) notice = "Сначала снимите закрепление"; else { if (minecraft != null) BuildMateHologram.resetFocusedPosition(minecraft.player); notice = "Размещение сброшено"; } }, BuildMateHologram::toggleFocusedVisibility); y += rowStep;
+        addRow(left, y, bw, gap, bh, BuildMateHologram.isFocusedLocked() ? "Снять закрепление" : "Закрепить", BuildMateConfig.verificationEnabled() ? "Проверка: вкл." : "Проверка: выкл.", BuildMateHologram::toggleFocusedLock, BuildMateConfig::toggleVerification); y += rowStep;
+        addRow(left, y, bw, gap, bh, BuildMateConfig.onlyAvailable() ? "Только доступные: вкл." : "Только доступные: выкл.", BuildMateEasyPlace.isEnabled() ? "Быстрая постройка: вкл." : "Быстрая постройка: выкл.", BuildMateConfig::toggleOnlyAvailable, BuildMateEasyPlace::toggle);
+        addRenderableWidget(Button.builder(Component.literal("Готово"), b -> onClose()).bounds(width / 2 - 68, top + ph - 28, 136, 20).build());
+    }
+    private void move(int s, int f) { if (minecraft != null) BuildMateHologram.moveFocusedRelative(minecraft.player, s, f); }
+    private void addRow(int left, int y, int bw, int gap, int bh, String ll, String rl, Runnable la, Runnable ra) {
+        addRenderableWidget(Button.builder(Component.literal(ll), b -> { la.run(); notice = ll; rebuildWidgets(); }).bounds(left + 16, y, bw, bh).build());
+        addRenderableWidget(Button.builder(Component.literal(rl), b -> { ra.run(); notice = rl; rebuildWidgets(); }).bounds(left + 16 + bw + gap, y, bw, bh).build());
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int pw = panelWidth(), ph = panelHeight(), left = panelLeft(), top = panelTop();
+        graphics.fill(0, 0, width, height, BuildMateGui.dim());
+        BuildMateGui.panel(graphics, left, top, pw, ph);
+        BuildMateGui.accentLine(graphics, left + 1, top + 1, pw - 2);
+        graphics.centeredText(font, Component.literal("Настройки голограммы"), width / 2, top + 12, BuildMateGui.text());
+        graphics.centeredText(font, Component.literal(BuildMateGui.fit(font, BuildMateHologram.focusedFileName(), pw - 36)), width / 2, top + 26, BuildMateGui.muted());
+        graphics.centeredText(font, Component.literal(BuildMateGui.fit(font, BuildMateHologram.focusedPlacementStatus(), pw - 36)), width / 2, top + 40, BuildMateGui.gold());
+        if (BuildMateConfig.verificationEnabled()) {
+            var p = BuildMateHologram.focusedProgress();
+            graphics.centeredText(font, Component.literal("Построено: " + p.correct() + "/" + p.total() + " · " + Math.round(p.fraction() * 100f) + "%"), width / 2, top + 54, BuildMateGui.blue());
+            BuildMateGui.progressBar(graphics, left + 24, top + 66, pw - 48, 6, p.fraction(), BuildMateGui.blue());
+            graphics.centeredText(font, Component.literal("Не тот блок: " + p.wrong() + " · Лишние: " + p.extra()), width / 2, top + 76, BuildMateGui.muted());
+        } else graphics.centeredText(font, Component.literal("Проверка постройки выключена"), width / 2, top + 60, BuildMateGui.muted());
+        String helper = notice.isBlank() ? "Быстрая постройка: зажми ПКМ по грани рядом с голограммой." : notice;
+        graphics.centeredText(font, Component.literal(BuildMateGui.fit(font, helper, pw - 36)), width / 2, top + ph - 40, notice.isBlank() ? BuildMateGui.muted() : BuildMateGui.gold());
+        super.extractRenderState(graphics);
+    }
+    @Override public void onClose() { if (minecraft != null) minecraft.setScreenAndShow(parent); }
+}
+'''
+for name, src in F.items():
+    open(os.path.join(OUT, name), "w", encoding="utf-8").write(src.lstrip("\n"))
+print("BuildMate part4 complete: correct depth, honest fast-build (default OFF), visible rounded glass design")
