@@ -1,8 +1,7 @@
-name: Build BuildMate 0.3.0 Glass EasyPlace (fixed Gradle configurations)
+name: Build BuildMate
 
 on:
   push:
-    branches: [ "main", "master" ]
   workflow_dispatch:
 
 permissions:
@@ -26,25 +25,28 @@ jobs:
         with:
           gradle-version: '9.9.0'
 
-      - name: Extract BuildMate patch project
+      - name: Extract BuildMate source archive
         run: |
           mkdir project
-          unzip -q BuildMate-0.3.0-glass-easyplace-source-fixed.zip -d project
+          unzip -q BuildMate-source.zip -d project
 
-      - name: Verify Java version
-        run: java --version
-
-      - name: Build BuildMate
+      - name: Build the mod
         working-directory: project
-        run: gradle clean build --no-daemon --no-configuration-cache
+        run: |
+          set -o pipefail
+          gradle clean build --no-daemon --no-configuration-cache 2>&1 | tee build.log
 
-      - name: Apply render-depth timing fix
-        working-directory: project
-        run: python3 tools/patch_renderer_depth.py build/libs/buildmate-0.3.0.jar
+      - name: Show errors on the run page
+        if: failure()
+        run: |
+          echo '### Ошибки сборки (скопируй и отправь мне)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep -E -A4 'error:|What went wrong' project/build.log | head -80 >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload BuildMate JAR
+      - name: Upload the mod JAR
         uses: actions/upload-artifact@v7
         with:
-          name: BuildMate-0.3.0-glass-easyplace
-          path: project/build/libs/buildmate-0.3.0.jar
+          name: BuildMate-0.5.0
+          path: project/build/libs/buildmate-0.5.0.jar
           if-no-files-found: error
